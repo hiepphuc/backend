@@ -10,7 +10,14 @@ export class PostsController {
   @Post()
   create(
     @Request() req: any,
-    @Body() createPostDto: { title: string; content: string; isAnonymous: boolean; type: 'DISCUSSION' | 'QA'; courseId?: string }
+    @Body() createPostDto: {
+      title: string;
+      content: string;
+      isAnonymous: boolean;
+      type: 'DISCUSSION' | 'QA';
+      courseId?: string;
+      documents?: { fileName: string; url: string; size: number }[];
+    }
   ) {
     return this.postsService.create(createPostDto, req.user.userId);
   }

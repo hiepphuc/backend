@@ -5,7 +5,14 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export class PostsService {
   constructor(private prisma: PrismaService) { }
 
-  async create(data: { title: string; content: string; isAnonymous: boolean; type: 'DISCUSSION' | 'QA'; courseId?: string }, authorId: string) {
+  async create(data: {
+    title: string;
+    content: string;
+    isAnonymous: boolean;
+    type: 'DISCUSSION' | 'QA';
+    courseId?: string;
+    documents?: { fileName: string; url: string; size: number }[]; // Thêm dòng này
+  }, authorId: string) {
     return this.prisma.post.create({
       data: {
         title: data.title,
@@ -14,25 +21,28 @@ export class PostsService {
         type: data.type,
         courseId: data.courseId || null,
         authorId: authorId,
+        // Liên kết và tạo bản ghi Document tự động
+        documents: {
+          create: data.documents || [],
+        },
       },
     });
   }
 
   async findAll(filter?: 'ALL' | 'DISCUSSION' | 'QA', page: number = 1, limit: number = 5) {
     const whereClause = filter && filter !== 'ALL' ? { type: filter } : {};
-
-    // Công thức tính số bài cần bỏ qua (Ví dụ: trang 2, limit 5 -> bỏ qua 5 bài đầu)
-    const skip = (page - 1) * limit;
+    const skip = (page - 1) * limit; 
 
     const posts = await this.prisma.post.findMany({
       where: whereClause,
-      orderBy: { createdAt: 'desc' }, // Luôn lấy bài mới nhất trước
+      orderBy: { createdAt: 'desc' },
       take: limit,
       skip: skip,
       include: {
         author: { select: { id: true, username: true, avatarUrl: true, role: true } },
         course: true,
         reactions: true,
+        documents: true, // Lấy kèm file đính kèm
         _count: { select: { comments: true } }
       },
     });
