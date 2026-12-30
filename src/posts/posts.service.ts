@@ -1,10 +1,51 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MAX_TAGS_PER_POST, normalizeTag } from '../tags/tags.service.js';
+
+const MAX_TITLE_LENGTH = 300;
+
+const postInclude = {
+  author: {
+    select: { id: true, username: true, avatarUrl: true, role: true },
+  },
+  course: true,
+  reactions: true,
+  documents: true,
+  tags: {
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' as const },
+  },
+  _count: { select: { comments: true } },
+};
+
+type DocumentInput = { fileName: string; url: string; size: number };
 
 @Injectable()
 export class PostsService {
   constructor(private prisma: PrismaService) { }
+
+  private formatPost(post: any, viewerUserId: string) {
+    const isOwner = post.authorId === viewerUserId;
+    const { authorId: _authorId, ...rest } = post;
+
+    return {
+      ...rest,
+      author: post.isAnonymous
+        ? {
+          id: 'hidden',
+          username: 'Sinh viên ẩn danh',
+          avatarUrl: null,
+          role: 'STUDENT',
+        }
+        : post.author,
+      isOwner,
+    };
+  }
 
   private normalizeTags(rawTags?: string[]): string[] {
     if (!Array.isArray(rawTags)) return [];
@@ -18,6 +59,42 @@ export class PostsService {
     return Array.from(unique);
   }
 
+  private sanitizeDocuments(rawDocs?: DocumentInput[]): DocumentInput[] {
+    if (!Array.isArray(rawDocs)) return [];
+    const result: DocumentInput[] = [];
+    for (const doc of rawDocs) {
+      if (!doc || typeof doc !== 'object') continue;
+      if (typeof doc.fileName !== 'string' || typeof doc.url !== 'string') {
+        continue;
+      }
+      const fileName = doc.fileName.trim();
+      const url = doc.url.trim();
+      const size = Number(doc.size);
+      if (!fileName || !url || !Number.isFinite(size) || size < 0) continue;
+
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          continue;
+        }
+        result.push({
+          fileName: fileName.slice(0, 255),
+          url: parsed.toString(),
+          size: Math.round(size),
+        });
+      } catch {
+        continue;
+      }
+    }
+    return result;
+  }
+
+  private hasContentOrDocs(content: string, docsCount: number): boolean {
+    const plain = content.replace(/<[^>]*>/g, '').trim();
+    const hasInlineImage = /<img\b/i.test(content);
+    return plain.length > 0 || hasInlineImage || docsCount > 0;
+  }
+
   async create(
     data: {
       title: string;
@@ -25,23 +102,44 @@ export class PostsService {
       isAnonymous: boolean;
       type: 'DISCUSSION' | 'QA';
       courseId?: string;
-      documents?: { fileName: string; url: string; size: number }[];
+      documents?: DocumentInput[];
       tags?: string[];
     },
     authorId: string,
   ) {
+    const title = typeof data.title === 'string' ? data.title.trim() : '';
+    if (!title) {
+      throw new BadRequestException('Tiêu đề bài viết không được để trống');
+    }
+    if (title.length > MAX_TITLE_LENGTH) {
+      throw new BadRequestException(`Tiêu đề tối đa ${MAX_TITLE_LENGTH} ký tự`);
+    }
+
+    const type = data.type ?? 'DISCUSSION';
+    if (type !== 'DISCUSSION' && type !== 'QA') {
+      throw new BadRequestException('Loại bài viết không hợp lệ');
+    }
+
+    const content = typeof data.content === 'string' ? data.content : '';
+    const documents = this.sanitizeDocuments(data.documents);
+    if (!this.hasContentOrDocs(content, documents.length)) {
+      throw new BadRequestException(
+        'Vui lòng nhập nội dung hoặc đính kèm ít nhất 1 file',
+      );
+    }
+
     const cleanTags = this.normalizeTags(data.tags);
 
-    return this.prisma.post.create({
+    const created = await this.prisma.post.create({
       data: {
-        title: data.title,
-        content: data.content,
-        isAnonymous: data.isAnonymous,
-        type: data.type,
+        title,
+        content,
+        isAnonymous: Boolean(data.isAnonymous),
+        type,
         courseId: data.courseId || null,
-        authorId: authorId,
+        authorId,
         documents: {
-          create: data.documents || [],
+          create: documents,
         },
         tags: {
           connectOrCreate: cleanTags.map((name) => ({
@@ -50,16 +148,14 @@ export class PostsService {
           })),
         },
       },
-      include: {
-        tags: {
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        },
-      },
+      include: postInclude,
     });
+
+    return this.formatPost(created, authorId);
   }
 
   async findAll(
+    viewerUserId: string,
     filter?: 'ALL' | 'DISCUSSION' | 'QA',
     page: number = 1,
     limit: number = 5,
@@ -80,40 +176,192 @@ export class PostsService {
       }
     }
 
-    const skip = (page - 1) * limit;
+    const safePage = Number.isFinite(page) && page > 0 ? page : 1;
+    const safeLimit =
+      Number.isFinite(limit) && limit > 0 ? Math.min(limit, 50) : 5;
+    const skip = (safePage - 1) * safeLimit;
 
     const posts = await this.prisma.post.findMany({
       where: whereClause,
       orderBy: { createdAt: 'desc' },
-      take: limit,
-      skip: skip,
+      take: safeLimit,
+      skip,
+      include: postInclude,
+    });
+
+    return posts.map((post) => this.formatPost(post, viewerUserId));
+  }
+
+  async findOne(id: string, viewerUserId: string) {
+    const post = await this.prisma.post.findUnique({
+      where: { id },
+      include: postInclude,
+    });
+
+    if (!post) {
+      throw new NotFoundException('Bài viết không tồn tại');
+    }
+
+    return this.formatPost(post, viewerUserId);
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    data: {
+      title?: string;
+      content?: string;
+      isAnonymous?: boolean;
+      type?: 'DISCUSSION' | 'QA';
+      tags?: string[];
+      keepDocumentIds?: string[];
+      newDocuments?: DocumentInput[];
+    },
+  ) {
+    const existing = await this.prisma.post.findUnique({
+      where: { id },
       include: {
-        author: {
-          select: { id: true, username: true, avatarUrl: true, role: true },
-        },
-        course: true,
-        reactions: true,
-        documents: true,
-        tags: {
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        },
-        _count: { select: { comments: true } },
+        documents: { select: { id: true } },
+        tags: { select: { name: true } },
       },
     });
 
-    return posts.map((post) => {
-      let finalAuthor = post.author;
-      if (post.isAnonymous) {
-        finalAuthor = {
-          id: 'hidden',
-          username: 'Sinh viên ẩn danh',
-          avatarUrl: null,
-          role: 'STUDENT',
-        };
+    if (!existing) {
+      throw new NotFoundException('Bài viết không tồn tại');
+    }
+    if (existing.authorId !== userId) {
+      throw new ForbiddenException('Bạn không có quyền chỉnh sửa bài viết này');
+    }
+
+    let nextTitle = existing.title;
+    if (data.title !== undefined) {
+      if (typeof data.title !== 'string') {
+        throw new BadRequestException('Tiêu đề bài viết không hợp lệ');
       }
-      return { ...post, author: finalAuthor };
+      nextTitle = data.title.trim();
+      if (!nextTitle) {
+        throw new BadRequestException('Tiêu đề bài viết không được để trống');
+      }
+      if (nextTitle.length > MAX_TITLE_LENGTH) {
+        throw new BadRequestException(
+          `Tiêu đề tối đa ${MAX_TITLE_LENGTH} ký tự`,
+        );
+      }
+    }
+
+    let nextType = existing.type;
+    if (data.type !== undefined) {
+      if (data.type !== 'DISCUSSION' && data.type !== 'QA') {
+        throw new BadRequestException('Loại bài viết không hợp lệ');
+      }
+      nextType = data.type;
+    }
+
+    let nextIsAnonymous = existing.isAnonymous;
+    if (data.isAnonymous !== undefined) {
+      if (typeof data.isAnonymous !== 'boolean') {
+        throw new BadRequestException('Trạng thái ẩn danh không hợp lệ');
+      }
+      nextIsAnonymous = data.isAnonymous;
+    }
+
+    let nextContent = existing.content;
+    if (data.content !== undefined) {
+      if (typeof data.content !== 'string') {
+        throw new BadRequestException('Nội dung bài viết không hợp lệ');
+      }
+      nextContent = data.content;
+    }
+
+    let docsToDelete: string[] = [];
+    if (data.keepDocumentIds !== undefined) {
+      if (!Array.isArray(data.keepDocumentIds)) {
+        throw new BadRequestException('Danh sách tài liệu giữ lại không hợp lệ');
+      }
+      const keepSet = new Set(
+        data.keepDocumentIds.filter((docId) => typeof docId === 'string'),
+      );
+      docsToDelete = existing.documents
+        .filter((doc) => !keepSet.has(doc.id))
+        .map((doc) => doc.id);
+    }
+
+    const newDocs = this.sanitizeDocuments(data.newDocuments);
+    const remainingDocsCount =
+      existing.documents.length - docsToDelete.length + newDocs.length;
+
+    if (!this.hasContentOrDocs(nextContent, remainingDocsCount)) {
+      throw new BadRequestException(
+        'Vui lòng nhập nội dung hoặc đính kèm ít nhất 1 file',
+      );
+    }
+
+    const hasTagsUpdate = data.tags !== undefined;
+    const cleanTags = hasTagsUpdate ? this.normalizeTags(data.tags) : undefined;
+
+    const existingTagNames = existing.tags.map((t) => t.name).sort();
+    const tagsChanged =
+      cleanTags !== undefined &&
+      (cleanTags.length !== existingTagNames.length ||
+        [...cleanTags]
+          .sort()
+          .some((name, idx) => name !== existingTagNames[idx]));
+
+    if (tagsChanged && cleanTags && cleanTags.length > 0) {
+      await this.prisma.tag.createMany({
+        data: cleanTags.map((name) => ({ name })),
+        skipDuplicates: true,
+      });
+    }
+
+    const updated = await this.prisma.post.update({
+      where: { id },
+      data: {
+        title: nextTitle,
+        content: nextContent,
+        type: nextType,
+        isAnonymous: nextIsAnonymous,
+        ...(tagsChanged && cleanTags !== undefined
+          ? { tags: { set: cleanTags.map((name) => ({ name })) } }
+          : {}),
+        ...(docsToDelete.length > 0 || newDocs.length > 0
+          ? {
+            documents: {
+              ...(docsToDelete.length > 0
+                ? { deleteMany: { id: { in: docsToDelete } } }
+                : {}),
+              ...(newDocs.length > 0 ? { create: newDocs } : {}),
+            },
+          }
+          : {}),
+      },
+      include: postInclude,
     });
+
+    return this.formatPost(updated, userId);
+  }
+
+  async remove(id: string, userId: string) {
+    const existing = await this.prisma.post.findUnique({
+      where: { id },
+      select: { id: true, authorId: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Bài viết không tồn tại');
+    }
+    if (existing.authorId !== userId) {
+      throw new ForbiddenException('Bạn không có quyền xóa bài viết này');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.comment.deleteMany({ where: { postId: id } }),
+      this.prisma.reaction.deleteMany({ where: { postId: id } }),
+      this.prisma.document.deleteMany({ where: { postId: id } }),
+      this.prisma.post.delete({ where: { id } }),
+    ]);
+
+    return { deleted: true, id };
   }
 
   async reactToPost(userId: string, postId: string, type: string) {
@@ -132,8 +380,15 @@ export class PostsService {
       });
     }
 
-    return this.prisma.reaction.create({
-      data: { userId, postId, type: type as any },
-    });
+    try {
+      return await this.prisma.reaction.create({
+        data: { userId, postId, type: type as any },
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2003') {
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+      }
+      throw error;
+    }
   }
 }

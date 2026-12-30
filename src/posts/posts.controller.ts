@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
 import { PostsService } from './posts.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 
@@ -26,6 +37,7 @@ export class PostsController {
 
   @Get()
   findAll(
+    @Request() req: any,
     @Query('filter') filter?: 'ALL' | 'DISCUSSION' | 'QA',
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -34,10 +46,43 @@ export class PostsController {
     const pageNumber = page ? parseInt(page, 10) : 1;
     const limitNumber = limit ? parseInt(limit, 10) : 5;
 
-    return this.postsService.findAll(filter, pageNumber, limitNumber, tag);
+    return this.postsService.findAll(
+      req.user.userId,
+      filter,
+      pageNumber,
+      limitNumber,
+      tag,
+    );
   }
 
-  // API Đẩy Reaction
+  @Get(':id')
+  findOne(@Param('id') id: string, @Request() req: any) {
+    return this.postsService.findOne(id, req.user.userId);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Request() req: any,
+    @Body()
+    updatePostDto: {
+      title?: string;
+      content?: string;
+      isAnonymous?: boolean;
+      type?: 'DISCUSSION' | 'QA';
+      tags?: string[];
+      keepDocumentIds?: string[];
+      newDocuments?: { fileName: string; url: string; size: number }[];
+    },
+  ) {
+    return this.postsService.update(id, req.user.userId, updatePostDto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @Request() req: any) {
+    return this.postsService.remove(id, req.user.userId);
+  }
+
   @Post(':id/react')
   reactToPost(
     @Param('id') postId: string,
