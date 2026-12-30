@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { UsersModule } from './users/users.module.js';
 import { CommentsModule } from './comments/comments.module.js';
+import { TagsModule } from './tags/tags.module.js';
 
 @Module({
   imports: [
@@ -17,7 +18,8 @@ import { CommentsModule } from './comments/comments.module.js';
     AuthModule,
     PostsModule,
     UsersModule,
-    CommentsModule
+    CommentsModule,
+    TagsModule
   ],
   controllers: [AppController],
   providers: [AppService],

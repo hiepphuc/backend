@@ -1,18 +1,37 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MAX_TAGS_PER_POST, normalizeTag } from '../tags/tags.service.js';
 
 @Injectable()
 export class PostsService {
   constructor(private prisma: PrismaService) { }
 
-  async create(data: {
-    title: string;
-    content: string;
-    isAnonymous: boolean;
-    type: 'DISCUSSION' | 'QA';
-    courseId?: string;
-    documents?: { fileName: string; url: string; size: number }[]; // Thêm dòng này
-  }, authorId: string) {
+  private normalizeTags(rawTags?: string[]): string[] {
+    if (!Array.isArray(rawTags)) return [];
+    const unique = new Set<string>();
+    for (const raw of rawTags) {
+      if (typeof raw !== 'string') continue;
+      const clean = normalizeTag(raw);
+      if (clean) unique.add(clean);
+      if (unique.size >= MAX_TAGS_PER_POST) break;
+    }
+    return Array.from(unique);
+  }
+
+  async create(
+    data: {
+      title: string;
+      content: string;
+      isAnonymous: boolean;
+      type: 'DISCUSSION' | 'QA';
+      courseId?: string;
+      documents?: { fileName: string; url: string; size: number }[];
+      tags?: string[];
+    },
+    authorId: string,
+  ) {
+    const cleanTags = this.normalizeTags(data.tags);
+
     return this.prisma.post.create({
       data: {
         title: data.title,
@@ -21,17 +40,47 @@ export class PostsService {
         type: data.type,
         courseId: data.courseId || null,
         authorId: authorId,
-        // Liên kết và tạo bản ghi Document tự động
         documents: {
           create: data.documents || [],
+        },
+        tags: {
+          connectOrCreate: cleanTags.map((name) => ({
+            where: { name },
+            create: { name },
+          })),
+        },
+      },
+      include: {
+        tags: {
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
         },
       },
     });
   }
 
-  async findAll(filter?: 'ALL' | 'DISCUSSION' | 'QA', page: number = 1, limit: number = 5) {
-    const whereClause = filter && filter !== 'ALL' ? { type: filter } : {};
-    const skip = (page - 1) * limit; 
+  async findAll(
+    filter?: 'ALL' | 'DISCUSSION' | 'QA',
+    page: number = 1,
+    limit: number = 5,
+    tag?: string,
+  ) {
+    const whereClause: any = {};
+
+    if (filter && filter !== 'ALL') {
+      whereClause.type = filter;
+    }
+
+    if (tag) {
+      const normalizedTag = normalizeTag(tag);
+      if (normalizedTag) {
+        whereClause.tags = {
+          some: { name: normalizedTag },
+        };
+      }
+    }
+
+    const skip = (page - 1) * limit;
 
     const posts = await this.prisma.post.findMany({
       where: whereClause,
@@ -39,46 +88,52 @@ export class PostsService {
       take: limit,
       skip: skip,
       include: {
-        author: { select: { id: true, username: true, avatarUrl: true, role: true } },
+        author: {
+          select: { id: true, username: true, avatarUrl: true, role: true },
+        },
         course: true,
         reactions: true,
-        documents: true, // Lấy kèm file đính kèm
-        _count: { select: { comments: true } }
+        documents: true,
+        tags: {
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        },
+        _count: { select: { comments: true } },
       },
     });
 
-    return posts.map(post => {
+    return posts.map((post) => {
       let finalAuthor = post.author;
       if (post.isAnonymous) {
-        finalAuthor = { id: 'hidden', username: 'Sinh viên ẩn danh', avatarUrl: null, role: 'STUDENT' };
+        finalAuthor = {
+          id: 'hidden',
+          username: 'Sinh viên ẩn danh',
+          avatarUrl: null,
+          role: 'STUDENT',
+        };
       }
       return { ...post, author: finalAuthor };
     });
   }
 
-  // Hàm xử lý "Thả cảm xúc" thông minh
   async reactToPost(userId: string, postId: string, type: string) {
-    // Tìm xem user đã thả cảm xúc bài này chưa
     const existing = await this.prisma.reaction.findUnique({
-      where: { userId_postId: { userId, postId } }
+      where: { userId_postId: { userId, postId } },
     });
 
-    // 1. Nếu bấm lại đúng nút cũ -> Huỷ cảm xúc (Unlike/Unvote)
     if (existing && existing.type === type) {
       return this.prisma.reaction.delete({ where: { id: existing.id } });
     }
 
-    // 2. Nếu bấm nút khác -> Cập nhật cảm xúc mới
     if (existing) {
       return this.prisma.reaction.update({
         where: { id: existing.id },
-        data: { type: type as any }
+        data: { type: type as any },
       });
     }
 
-    // 3. Nếu chưa có -> Tạo mới
     return this.prisma.reaction.create({
-      data: { userId, postId, type: type as any }
+      data: { userId, postId, type: type as any },
     });
   }
 }

@@ -66,17 +66,18 @@ model Post {
   title       String
   content     String
   isAnonymous Boolean    @default(false)
-  
+
   authorId    String
   author      User       @relation(fields: [authorId], references: [id])
-  
+
   courseId    String?
   course      Course?    @relation(fields: [courseId], references: [id])
-  
+
   comments    Comment[]
   documents   Document[]
   reactions   Reaction[]
-  
+  tags        Tag[]
+
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 }
@@ -144,4 +145,12 @@ model Reaction {
 
   // Đảm bảo 1 user chỉ có 1 reaction trên 1 bài viết tại 1 thời điểm
   @@unique([userId, postId])
+}
+
+model Tag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  posts     Post[]
+
+  createdAt DateTime @default(now())
 }

@@ -10,14 +10,16 @@ export class PostsController {
   @Post()
   create(
     @Request() req: any,
-    @Body() createPostDto: {
+    @Body()
+    createPostDto: {
       title: string;
       content: string;
       isAnonymous: boolean;
       type: 'DISCUSSION' | 'QA';
       courseId?: string;
       documents?: { fileName: string; url: string; size: number }[];
-    }
+      tags?: string[];
+    },
   ) {
     return this.postsService.create(createPostDto, req.user.userId);
   }
@@ -27,16 +29,21 @@ export class PostsController {
     @Query('filter') filter?: 'ALL' | 'DISCUSSION' | 'QA',
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('tag') tag?: string,
   ) {
     const pageNumber = page ? parseInt(page, 10) : 1;
     const limitNumber = limit ? parseInt(limit, 10) : 5;
 
-    return this.postsService.findAll(filter, pageNumber, limitNumber);
+    return this.postsService.findAll(filter, pageNumber, limitNumber, tag);
   }
 
   // API Đẩy Reaction
   @Post(':id/react')
-  reactToPost(@Param('id') postId: string, @Request() req: any, @Body('type') type: string) {
+  reactToPost(
+    @Param('id') postId: string,
+    @Request() req: any,
+    @Body('type') type: string,
+  ) {
     return this.postsService.reactToPost(req.user.userId, postId, type);
   }
 }
