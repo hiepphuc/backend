@@ -38,11 +38,13 @@ export class PostsController {
   @Get()
   findAll(
     @Request() req: any,
-    @Query('filter') filter?: 'ALL' | 'DISCUSSION' | 'QA',
+    @Query('filter') filter?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('tag') tag?: string,
     @Query('courseId') courseId?: string,
+    @Query('q') q?: string,
+    @Query('sort') sort?: string,
   ) {
     const pageNumber = page ? parseInt(page, 10) : 1;
     const limitNumber = limit ? parseInt(limit, 10) : 5;
@@ -54,6 +56,8 @@ export class PostsController {
       limitNumber,
       tag,
       courseId,
+      q,
+      sort,
     );
   }
 

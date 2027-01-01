@@ -8,6 +8,18 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MAX_TAGS_PER_POST, normalizeTag } from '../tags/tags.service.js';
 
 const MAX_TITLE_LENGTH = 300;
+const MAX_SEARCH_LENGTH = 100;
+
+const VALID_FILTERS = new Set(['ALL', 'DISCUSSION', 'QA']);
+const VALID_SORTS = new Set(['newest', 'top']);
+const VALID_REACTION_TYPES = new Set([
+  'UPVOTE',
+  'DOWNVOTE',
+  'LIKE',
+  'INSIGHTFUL',
+  'CELEBRATE',
+  'FUNNY',
+]);
 
 const postInclude = {
   author: {
@@ -172,16 +184,28 @@ export class PostsService {
 
   async findAll(
     viewerUserId: string,
-    filter?: 'ALL' | 'DISCUSSION' | 'QA',
+    filter?: string,
     page: number = 1,
     limit: number = 5,
     tag?: string,
     courseId?: string,
+    q?: string,
+    sort?: string,
   ) {
+    const safeFilter = filter?.trim() ? filter.trim().toUpperCase() : 'ALL';
+    if (!VALID_FILTERS.has(safeFilter)) {
+      throw new BadRequestException('Bộ lọc bài viết không hợp lệ');
+    }
+
+    const safeSort = sort?.trim() ? sort.trim().toLowerCase() : 'newest';
+    if (!VALID_SORTS.has(safeSort)) {
+      throw new BadRequestException('Kiểu sắp xếp không hợp lệ');
+    }
+
     const whereClause: any = {};
 
-    if (filter && filter !== 'ALL') {
-      whereClause.type = filter;
+    if (safeFilter !== 'ALL') {
+      whereClause.type = safeFilter;
     }
 
     if (tag) {
@@ -197,20 +221,106 @@ export class PostsService {
       whereClause.courseId = courseId.trim();
     }
 
-    const safePage = Number.isFinite(page) && page > 0 ? page : 1;
+    const searchQuery =
+      typeof q === 'string' ? q.trim().slice(0, MAX_SEARCH_LENGTH) : '';
+    if (searchQuery) {
+      const tagQuery = searchQuery.replace(/^#+/, '').toLowerCase();
+      whereClause.OR = [
+        { title: { contains: searchQuery, mode: 'insensitive' } },
+        { content: { contains: searchQuery, mode: 'insensitive' } },
+        { course: { code: { contains: searchQuery, mode: 'insensitive' } } },
+        { course: { name: { contains: searchQuery, mode: 'insensitive' } } },
+        ...(tagQuery
+          ? [
+            {
+              tags: {
+                some: { name: { contains: tagQuery, mode: 'insensitive' } },
+              },
+            },
+          ]
+          : []),
+      ];
+    }
+
+    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
     const safeLimit =
-      Number.isFinite(limit) && limit > 0 ? Math.min(limit, 50) : 5;
+      Number.isFinite(limit) && limit > 0
+        ? Math.min(Math.floor(limit), 50)
+        : 5;
     const skip = (safePage - 1) * safeLimit;
+
+    if (safeSort === 'top') {
+      const candidates = await this.prisma.post.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          createdAt: true,
+          reactions: {
+            select: { type: true },
+          },
+        },
+      });
+
+      const scored = candidates.map((row) => {
+        let score = 0;
+        for (const r of row.reactions) {
+          score += r.type === 'DOWNVOTE' ? -1 : 1;
+        }
+        return { id: row.id, createdAt: row.createdAt, score };
+      });
+
+      scored.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+        if (timeDiff !== 0) return timeDiff;
+        return b.id.localeCompare(a.id);
+      });
+
+      const sliced = scored.slice(skip, skip + safeLimit + 1);
+      const hasMore = sliced.length > safeLimit;
+      const pageIds = (hasMore ? sliced.slice(0, safeLimit) : sliced).map(
+        (item) => item.id,
+      );
+
+      if (pageIds.length === 0) {
+        return { items: [], hasMore: false, page: safePage, limit: safeLimit };
+      }
+
+      const posts = await this.prisma.post.findMany({
+        where: { id: { in: pageIds } },
+        include: postInclude,
+      });
+
+      const orderMap = new Map(pageIds.map((id, idx) => [id, idx]));
+      posts.sort(
+        (a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0),
+      );
+
+      return {
+        items: posts.map((post) => this.formatPost(post, viewerUserId)),
+        hasMore,
+        page: safePage,
+        limit: safeLimit,
+      };
+    }
 
     const posts = await this.prisma.post.findMany({
       where: whereClause,
-      orderBy: { createdAt: 'desc' },
-      take: safeLimit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: safeLimit + 1,
       skip,
       include: postInclude,
     });
 
-    return posts.map((post) => this.formatPost(post, viewerUserId));
+    const hasMore = posts.length > safeLimit;
+    const pageItems = hasMore ? posts.slice(0, safeLimit) : posts;
+
+    return {
+      items: pageItems.map((post) => this.formatPost(post, viewerUserId)),
+      hasMore,
+      page: safePage,
+      limit: safeLimit,
+    };
   }
 
   async findOne(id: string, viewerUserId: string) {
@@ -410,6 +520,10 @@ export class PostsService {
   }
 
   async reactToPost(userId: string, postId: string, type: string) {
+    if (typeof type !== 'string' || !VALID_REACTION_TYPES.has(type)) {
+      throw new BadRequestException('Loại tương tác không hợp lệ');
+    }
+
     const existing = await this.prisma.reaction.findUnique({
       where: { userId_postId: { userId, postId } },
     });
