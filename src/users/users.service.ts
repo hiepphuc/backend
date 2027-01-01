@@ -132,64 +132,65 @@ export class UsersService {
   async getProfile(targetUserId: string, viewerUserId: string) {
     const isOwner = targetUserId === viewerUserId;
 
-    const [user, publicPostCount] = await Promise.all([
-      this.prisma.user.findUnique({
-        where: { id: targetUserId },
-        select: {
-          id: true,
-          email: true,
-          studentId: true,
-          username: true,
-          avatarUrl: true,
-          role: true,
-          bio: true,
-          major: true,
-          githubUrl: true,
-          linkedinUrl: true,
-          skills: true,
-          createdAt: true,
-          achievements: {
-            orderBy: { date: 'desc' },
-          },
-          enrollments: {
-            include: { course: true },
-            orderBy: { semester: 'desc' },
-          },
-          posts: {
-            where: { isAnonymous: false },
-            orderBy: { createdAt: 'desc' },
-            take: 5,
-            select: {
-              id: true,
-              type: true,
-              title: true,
-              content: true,
-              createdAt: true,
-              tags: {
-                select: { id: true, name: true },
-                orderBy: { name: 'asc' },
-              },
-              _count: {
-                select: { comments: true, reactions: true },
-              },
+    const user = await this.prisma.user.findUnique({
+      relationLoadStrategy: 'join',
+      where: { id: targetUserId },
+      select: {
+        id: true,
+        email: true,
+        studentId: true,
+        username: true,
+        avatarUrl: true,
+        role: true,
+        bio: true,
+        major: true,
+        githubUrl: true,
+        linkedinUrl: true,
+        skills: true,
+        createdAt: true,
+        achievements: {
+          orderBy: { date: 'desc' },
+        },
+        enrollments: {
+          include: { course: true },
+          orderBy: { semester: 'desc' },
+        },
+        posts: {
+          where: { isAnonymous: false },
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            type: true,
+            title: true,
+            content: true,
+            createdAt: true,
+            tags: {
+              select: { id: true, name: true },
+              orderBy: { name: 'asc' },
+            },
+            _count: {
+              select: { comments: true, reactions: true },
             },
           },
         },
-      }),
-      this.prisma.post.count({
-        where: { authorId: targetUserId, isAnonymous: false },
-      }),
-    ]);
+        _count: {
+          select: {
+            posts: { where: { isAnonymous: false } },
+          },
+        },
+      },
+    })
 
     if (!user) throw new NotFoundException('Người dùng không tồn tại');
 
-    const { email, studentId, ...publicFields } = user;
+    const { email, studentId, _count, ...publicFields } = user;
 
     return {
       ...publicFields,
       ...(isOwner ? { email, studentId } : {}),
       isOwner,
-      publicPostCount,
+      publicPostCount: _count.posts
     };
   }
 

@@ -1,10 +1,11 @@
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
@@ -15,8 +16,8 @@ enum Role {
 }
 
 enum PostType {
-  DISCUSSION  // Bài viết thông thường
-  QA          // Câu hỏi
+  DISCUSSION // Bài viết thông thường
+  QA // Câu hỏi
 }
 
 enum ReactionType {
@@ -29,128 +30,153 @@ enum ReactionType {
 }
 
 model User {
-  id        String    @id @default(uuid())
-  email     String    @unique
-  studentId String?   @unique
-  username  String    @unique
-  avatarUrl String?
-  role      Role      @default(STUDENT)
+  id          String   @id @default(uuid())
+  email       String   @unique
+  studentId   String?  @unique
+  username    String   @unique
+  avatarUrl   String?
+  role        Role     @default(STUDENT)
   bio         String?
   major       String?
   githubUrl   String?
   linkedinUrl String?
-  skills      String[]  // Mảng kỹ năng (VD: ["React", "Node.js", "Figma"])
-  
+  skills      String[] // Mảng kỹ năng (VD: ["React", "Node.js", "Figma"])
+
   achievements Achievement[]
   enrollments  Enrollment[]
-  posts     Post[]
-  comments  Comment[]
+  posts        Post[]
+  comments     Comment[]
   reactions    Reaction[]
 
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Course {
-  id        String   @id @default(uuid())
-  code      String   @unique // VD: IT001
-  name      String
-  faculty   String   // Khoa
-  posts     Post[]
+  id          String       @id @default(uuid())
+  code        String       @unique // VD: IT001
+  name        String
+  faculty     String // Khoa
+  posts       Post[]
   enrollments Enrollment[]
+
+  @@index([faculty, code])
 }
 
 model Post {
-  id          String     @id @default(uuid())
-  type        PostType   @default(DISCUSSION)
+  id          String   @id @default(uuid())
+  type        PostType @default(DISCUSSION)
   title       String
   content     String
-  isAnonymous Boolean    @default(false)
+  isAnonymous Boolean  @default(false)
 
-  authorId    String
-  author      User       @relation(fields: [authorId], references: [id])
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
 
-  courseId    String?
-  course      Course?    @relation(fields: [courseId], references: [id])
+  courseId String?
+  course   Course? @relation(fields: [courseId], references: [id])
 
-  comments    Comment[]
-  documents   Document[]
-  reactions   Reaction[]
-  tags        Tag[]
+  comments  Comment[]
+  documents Document[]
+  reactions Reaction[]
+  tags      Tag[]
 
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Bảng tin chung (ALL, sort=newest)
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  // Bảng tin lọc DISCUSSION / QA (sort=newest)
+  @@index([type, createdAt(sort: Desc), id(sort: Desc)])
+  // Trang chi tiết môn học & _count.posts trên Course (phủ cả FK courseId)
+  @@index([courseId, createdAt(sort: Desc), id(sort: Desc)])
+  // Bài viết công khai & publicPostCount trên Profile (phủ cả FK authorId)
+  @@index([authorId, isAnonymous, createdAt(sort: Desc)])
 }
 
 model Comment {
-  id          String   @id @default(uuid())
+  id          String  @id @default(uuid())
   content     String
-  isAnonymous Boolean  @default(false)
-  
-  authorId    String
-  author      User     @relation(fields: [authorId], references: [id])
-  
-  postId      String
-  post        Post     @relation(fields: [postId], references: [id])
-  
-  createdAt   DateTime @default(now())
+  isAnonymous Boolean @default(false)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+
+  postId String
+  post   Post   @relation(fields: [postId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  // Lấy bình luận theo bài viết sắp xếp cũ -> mới & _count.comments
+  @@index([postId, createdAt])
 }
 
 model Document {
-  id        String   @id @default(uuid())
-  url       String   // Link Supabase Object Storage
-  fileName  String
-  size      Int      // Dung lượng file (bytes)
-  
-  postId    String
-  post      Post     @relation(fields: [postId], references: [id])
+  id       String @id @default(uuid())
+  url      String // Link Supabase Object Storage
+  fileName String
+  size     Int // Dung lượng file (bytes)
+
+  postId String
+  post   Post   @relation(fields: [postId], references: [id])
+
+  @@index([postId])
 }
 
 model Achievement {
   id          String    @id @default(uuid())
-  title       String    // VD: "Giải Nhất Hackathon 2023"
-  description String?   
-  date        DateTime? 
-  
-  userId      String
-  user        User      @relation(fields: [userId], references: [id])
+  title       String // VD: "Giải Nhất Hackathon 2023"
+  description String?
+  date        DateTime?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  // Thành tích trên Profile sắp xếp mới -> cũ (phủ cả FK userId)
+  @@index([userId, date(sort: Desc)])
 }
 
 model Enrollment {
-  id          String   @id @default(uuid())
-  semester    String   // VD: "HK1 2023-2024"
-  grade       String?  // VD: "A", "8.5"
-  
-  userId      String
-  user        User     @relation(fields: [userId], references: [id])
-  
-  courseId    String
-  course      Course   @relation(fields: [courseId], references: [id])
+  id       String  @id @default(uuid())
+  semester String // VD: "HK1 2023-2024"
+  grade    String? // VD: "A", "8.5"
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id])
 
   // Đảm bảo 1 user chỉ học 1 môn trong 1 học kỳ duy nhất
-  @@unique([userId, courseId, semester]) 
+  @@unique([userId, courseId, semester])
+  // _count.enrollments trên Course
+  @@index([courseId])
+  // Lịch sử môn học trên Profile sắp xếp theo học kỳ
+  @@index([userId, semester(sort: Desc)])
 }
 
 model Reaction {
-  id        String       @id @default(uuid())
-  type      ReactionType
-  
-  userId    String
-  user      User         @relation(fields: [userId], references: [id])
-  
-  postId    String
-  post      Post         @relation(fields: [postId], references: [id])
-  
-  createdAt DateTime     @default(now())
+  id   String       @id @default(uuid())
+  type ReactionType
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  postId String
+  post   Post   @relation(fields: [postId], references: [id])
+
+  createdAt DateTime @default(now())
 
   // Đảm bảo 1 user chỉ có 1 reaction trên 1 bài viết tại 1 thời điểm
   @@unique([userId, postId])
+  // @@unique([userId, postId]) không tối ưu khi lọc ngược theo postId
+  @@index([postId])
 }
 
 model Tag {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  posts     Post[]
+  id    String @id @default(uuid())
+  name  String @unique
+  posts Post[]
 
   createdAt DateTime @default(now())
 }

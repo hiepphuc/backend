@@ -4,6 +4,7 @@ type RequestLike = {
   url: string;
   user?: { userId?: string; email?: string };
   authReason?: string;
+  authMs?: number;
 };
 
 type ResponseLike = {
@@ -26,12 +27,13 @@ export function httpLogger(
     const duration = Date.now() - start;
     const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
     const path = req.originalUrl || req.url;
-    const userLabel =
-      req.user?.email || req.user?.userId || 'guest';
+    const userLabel = req.user?.email || req.user?.userId || 'guest';
+    const authTiming =
+      typeof req.authMs === 'number' ? ` | auth: ${req.authMs}ms` : '';
     const reason = req.authReason ? ` [${req.authReason}]` : '';
 
     console.log(
-      `[${time}] ${req.method} ${path} -> ${res.statusCode} (${duration}ms) | user: ${userLabel}${reason}`,
+      `[${time}] ${req.method} ${path} -> ${res.statusCode} (${duration}ms)${authTiming} | user: ${userLabel}${reason}`,
     );
   });
 

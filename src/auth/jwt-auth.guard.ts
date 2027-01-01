@@ -35,7 +35,10 @@ function getRemoteJwks(baseUrl: string) {
   const nextUrl = `${baseUrl}/auth/v1/.well-known/jwks.json`;
   if (!cachedJwks || cachedJwksUrl !== nextUrl) {
     cachedJwksUrl = nextUrl;
-    cachedJwks = createRemoteJWKSet(new URL(nextUrl));
+    cachedJwks = createRemoteJWKSet(new URL(nextUrl), {
+      cacheMaxAge: 24 * 60 * 60 * 1000, // 24 giờ
+      cooldownDuration: 30_000,         // tối thiểu 30s giữa 2 lần refetch khi gặp kid lạ
+    });
   }
   return cachedJwks;
 }
@@ -54,6 +57,7 @@ export class JwtAuthGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const authStart = performance.now();
     const request = context.switchToHttp().getRequest();
     const authHeader: string | undefined = request.headers?.authorization;
 
@@ -138,6 +142,7 @@ export class JwtAuthGuard implements CanActivate {
       role: typeof payload.role === 'string' ? payload.role : undefined,
     };
 
+    request.authMs = Math.round((performance.now() - authStart) * 10) / 10; //
     return true;
   }
 }

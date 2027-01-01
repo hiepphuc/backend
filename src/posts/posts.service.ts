@@ -150,6 +150,7 @@ export class PostsService {
     let created;
     try {
       created = await this.prisma.post.create({
+        relationLoadStrategy: 'join',
         data: {
           title,
           content,
@@ -251,6 +252,7 @@ export class PostsService {
 
     if (safeSort === 'top') {
       const candidates = await this.prisma.post.findMany({
+        relationLoadStrategy: 'join',
         where: whereClause,
         select: {
           id: true,
@@ -287,6 +289,7 @@ export class PostsService {
       }
 
       const posts = await this.prisma.post.findMany({
+        relationLoadStrategy: 'join',
         where: { id: { in: pageIds } },
         include: postInclude,
       });
@@ -305,6 +308,7 @@ export class PostsService {
     }
 
     const posts = await this.prisma.post.findMany({
+      relationLoadStrategy: 'join',
       where: whereClause,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: safeLimit + 1,
@@ -325,6 +329,7 @@ export class PostsService {
 
   async findOne(id: string, viewerUserId: string) {
     const post = await this.prisma.post.findUnique({
+      relationLoadStrategy: 'join',
       where: { id },
       include: postInclude,
     });
@@ -460,6 +465,7 @@ export class PostsService {
     let updated;
     try {
       updated = await this.prisma.post.update({
+        relationLoadStrategy: 'join',
         where: { id },
         data: {
           title: nextTitle,
