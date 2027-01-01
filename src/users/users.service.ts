@@ -9,6 +9,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 const MAX_SKILLS = 20;
 const MAX_SKILL_LENGTH = 30;
 
+export interface CreateEnrollmentInput {
+  courseId: string;
+  semester: string;
+  grade?: string | null;
+}
+
+export interface UpdateEnrollmentInput {
+  semester?: string;
+  grade?: string | null;
+}
+
 export interface UpdateProfileInput {
   username?: string;
   studentId?: string | null;
@@ -295,5 +306,98 @@ export class UsersService {
     }
 
     return { deleted: true, id: achievementId };
+  }
+
+  private normalizeSemester(raw: unknown): string {
+    if (typeof raw !== 'string') {
+      throw new BadRequestException('Học kỳ không hợp lệ');
+    }
+    const trimmed = raw.trim();
+    if (trimmed.length < 2 || trimmed.length > 40) {
+      throw new BadRequestException('Học kỳ phải từ 2 đến 40 ký tự');
+    }
+    return trimmed;
+  }
+
+  async addEnrollment(userId: string, body: CreateEnrollmentInput) {
+    const courseId =
+      typeof body.courseId === 'string' ? body.courseId.trim() : '';
+    if (!courseId) {
+      throw new BadRequestException('Vui lòng chọn môn học');
+    }
+    const semester = this.normalizeSemester(body.semester);
+    const grade = this.normalizeOptionalText(body.grade, 10, 'Điểm số') ?? null;
+
+    try {
+      return await this.prisma.enrollment.create({
+        data: { userId, courseId, semester, grade },
+        include: { course: true },
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        throw new ConflictException(
+          'Bạn đã thêm môn học này trong học kỳ đó rồi',
+        );
+      }
+      if (error?.code === 'P2003') {
+        throw new NotFoundException('Môn học không tồn tại');
+      }
+      throw error;
+    }
+  }
+
+  async updateEnrollment(
+    userId: string,
+    enrollmentId: string,
+    body: UpdateEnrollmentInput,
+  ) {
+    const existing = await this.prisma.enrollment.findUnique({
+      where: { id: enrollmentId },
+      select: { id: true, userId: true, semester: true, grade: true },
+    });
+
+    if (!existing || existing.userId !== userId) {
+      throw new NotFoundException(
+        'Không tìm thấy học phần hoặc bạn không có quyền chỉnh sửa',
+      );
+    }
+
+    const data: { semester?: string; grade?: string | null } = {};
+    if (body.semester !== undefined) {
+      data.semester = this.normalizeSemester(body.semester);
+    }
+    const grade = this.normalizeOptionalText(body.grade, 10, 'Điểm số');
+    if (grade !== undefined) {
+      data.grade = grade;
+    }
+
+    try {
+      return await this.prisma.enrollment.update({
+        where: { id: enrollmentId },
+        data,
+        include: { course: true },
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        throw new ConflictException(
+          'Môn học này đã tồn tại trong học kỳ bạn vừa nhập',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async deleteEnrollment(userId: string, enrollmentId: string) {
+    const deleted = await this.prisma.enrollment.deleteMany({
+      where: { id: enrollmentId, userId },
+    });
+
+    if (deleted.count === 0) {
+      throw new NotFoundException(
+        'Không tìm thấy học phần hoặc bạn không có quyền xóa',
+      );
+    }
+
+    return { deleted: true, id: enrollmentId };
   }
 }

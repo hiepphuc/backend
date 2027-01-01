@@ -130,26 +130,42 @@ export class PostsService {
 
     const cleanTags = this.normalizeTags(data.tags);
 
-    const created = await this.prisma.post.create({
-      data: {
-        title,
-        content,
-        isAnonymous: Boolean(data.isAnonymous),
-        type,
-        courseId: data.courseId || null,
-        authorId,
-        documents: {
-          create: documents,
+    const courseId =
+      typeof data.courseId === 'string' && data.courseId.trim()
+        ? data.courseId.trim()
+        : null;
+
+    let created;
+    try {
+      created = await this.prisma.post.create({
+        data: {
+          title,
+          content,
+          isAnonymous: Boolean(data.isAnonymous),
+          type,
+          courseId,
+          authorId,
+          documents: {
+            create: documents,
+          },
+          tags: {
+            connectOrCreate: cleanTags.map((name) => ({
+              where: { name },
+              create: { name },
+            })),
+          },
         },
-        tags: {
-          connectOrCreate: cleanTags.map((name) => ({
-            where: { name },
-            create: { name },
-          })),
-        },
-      },
-      include: postInclude,
-    });
+        include: postInclude,
+      });
+    } catch (error: any) {
+      if (
+        error?.code === 'P2003' &&
+        String(error?.meta?.field_name || '').includes('course')
+      ) {
+        throw new BadRequestException('Môn học không tồn tại');
+      }
+      throw error;
+    }
 
     return this.formatPost(created, authorId);
   }
@@ -160,6 +176,7 @@ export class PostsService {
     page: number = 1,
     limit: number = 5,
     tag?: string,
+    courseId?: string,
   ) {
     const whereClause: any = {};
 
@@ -174,6 +191,10 @@ export class PostsService {
           some: { name: normalizedTag },
         };
       }
+    }
+
+    if (courseId && courseId.trim()) {
+      whereClause.courseId = courseId.trim();
     }
 
     const safePage = Number.isFinite(page) && page > 0 ? page : 1;
@@ -216,6 +237,7 @@ export class PostsService {
       tags?: string[];
       keepDocumentIds?: string[];
       newDocuments?: DocumentInput[];
+      courseId?: string | null;
     },
   ) {
     const existing = await this.prisma.post.findUnique({
@@ -296,6 +318,17 @@ export class PostsService {
       );
     }
 
+    let nextCourseId = existing.courseId;
+    if (data.courseId !== undefined) {
+      if (data.courseId === null || data.courseId === '') {
+        nextCourseId = null;
+      } else if (typeof data.courseId === 'string') {
+        nextCourseId = data.courseId.trim() || null;
+      } else {
+        throw new BadRequestException('Môn học không hợp lệ');
+      }
+    }
+
     const hasTagsUpdate = data.tags !== undefined;
     const cleanTags = hasTagsUpdate ? this.normalizeTags(data.tags) : undefined;
 
@@ -314,29 +347,41 @@ export class PostsService {
       });
     }
 
-    const updated = await this.prisma.post.update({
-      where: { id },
-      data: {
-        title: nextTitle,
-        content: nextContent,
-        type: nextType,
-        isAnonymous: nextIsAnonymous,
-        ...(tagsChanged && cleanTags !== undefined
-          ? { tags: { set: cleanTags.map((name) => ({ name })) } }
-          : {}),
-        ...(docsToDelete.length > 0 || newDocs.length > 0
-          ? {
-            documents: {
-              ...(docsToDelete.length > 0
-                ? { deleteMany: { id: { in: docsToDelete } } }
-                : {}),
-              ...(newDocs.length > 0 ? { create: newDocs } : {}),
-            },
-          }
-          : {}),
-      },
-      include: postInclude,
-    });
+    let updated;
+    try {
+      updated = await this.prisma.post.update({
+        where: { id },
+        data: {
+          title: nextTitle,
+          content: nextContent,
+          type: nextType,
+          isAnonymous: nextIsAnonymous,
+          courseId: nextCourseId,
+          ...(tagsChanged && cleanTags !== undefined
+            ? { tags: { set: cleanTags.map((name) => ({ name })) } }
+            : {}),
+          ...(docsToDelete.length > 0 || newDocs.length > 0
+            ? {
+              documents: {
+                ...(docsToDelete.length > 0
+                  ? { deleteMany: { id: { in: docsToDelete } } }
+                  : {}),
+                ...(newDocs.length > 0 ? { create: newDocs } : {}),
+              },
+            }
+            : {}),
+        },
+        include: postInclude,
+      });
+    } catch (error: any) {
+      if (
+        error?.code === 'P2003' &&
+        String(error?.meta?.field_name || '').includes('course')
+      ) {
+        throw new BadRequestException('Môn học không tồn tại');
+      }
+      throw error;
+    }
 
     return this.formatPost(updated, userId);
   }

@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import type {
   CreateAchievementInput,
+  CreateEnrollmentInput,
+  UpdateEnrollmentInput,
   UpdateProfileInput,
 } from './users.service.js';
 import { UsersService } from './users.service.js';
@@ -42,6 +44,32 @@ export class UsersController {
     @Param('achievementId') achievementId: string,
   ) {
     return this.usersService.deleteAchievement(req.user.userId, achievementId);
+  }
+
+  @Post('me/enrollments')
+  addEnrollment(@Request() req: any, @Body() body: CreateEnrollmentInput) {
+    return this.usersService.addEnrollment(req.user.userId, body);
+  }
+
+  @Patch('me/enrollments/:enrollmentId')
+  updateEnrollment(
+    @Request() req: any,
+    @Param('enrollmentId') enrollmentId: string,
+    @Body() body: UpdateEnrollmentInput,
+  ) {
+    return this.usersService.updateEnrollment(
+      req.user.userId,
+      enrollmentId,
+      body,
+    );
+  }
+
+  @Delete('me/enrollments/:enrollmentId')
+  deleteEnrollment(
+    @Request() req: any,
+    @Param('enrollmentId') enrollmentId: string,
+  ) {
+    return this.usersService.deleteEnrollment(req.user.userId, enrollmentId);
   }
 
   @Get(':id')

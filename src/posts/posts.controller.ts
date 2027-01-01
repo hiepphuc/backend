@@ -42,6 +42,7 @@ export class PostsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('tag') tag?: string,
+    @Query('courseId') courseId?: string,
   ) {
     const pageNumber = page ? parseInt(page, 10) : 1;
     const limitNumber = limit ? parseInt(limit, 10) : 5;
@@ -52,6 +53,7 @@ export class PostsController {
       pageNumber,
       limitNumber,
       tag,
+      courseId,
     );
   }
 
@@ -70,6 +72,7 @@ export class PostsController {
       content?: string;
       isAnonymous?: boolean;
       type?: 'DISCUSSION' | 'QA';
+      courseId?: string | null;
       tags?: string[];
       keepDocumentIds?: string[];
       newDocuments?: { fileName: string; url: string; size: number }[];

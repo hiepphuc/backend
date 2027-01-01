@@ -1,18 +1,30 @@
-import { Controller, Get, Post, Body, Param } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { CoursesService } from './courses.service.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 
 @Controller('courses')
+@UseGuards(JwtAuthGuard)
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) { }
 
   @Post()
-  create(@Body() createCourseDto: { code: string; name: string; faculty: string }) {
+  create(
+    @Body() createCourseDto: { code: string; name: string; faculty: string },
+  ) {
     return this.coursesService.create(createCourseDto);
   }
 
   @Get()
-  findAll() {
-    return this.coursesService.findAll();
+  findAll(@Query('q') q?: string, @Query('faculty') faculty?: string) {
+    return this.coursesService.findAll(q, faculty);
   }
 
   @Get(':id')
