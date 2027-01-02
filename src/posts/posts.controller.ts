@@ -45,6 +45,7 @@ export class PostsController {
     @Query('courseId') courseId?: string,
     @Query('q') q?: string,
     @Query('sort') sort?: string,
+    @Query('resolved') resolved?: string,
   ) {
     const pageNumber = page ? parseInt(page, 10) : 1;
     const limitNumber = limit ? parseInt(limit, 10) : 5;
@@ -58,6 +59,7 @@ export class PostsController {
       courseId,
       q,
       sort,
+      resolved,
     );
   }
 
@@ -83,6 +85,19 @@ export class PostsController {
     },
   ) {
     return this.postsService.update(id, req.user.userId, updatePostDto);
+  }
+
+  @Patch(':id/accept-answer')
+  acceptAnswer(
+    @Param('id') id: string,
+    @Request() req: any,
+    @Body() body: { commentId?: string | null },
+  ) {
+    return this.postsService.acceptAnswer(
+      id,
+      req.user.userId,
+      body?.commentId ?? null,
+    );
   }
 
   @Delete(':id')

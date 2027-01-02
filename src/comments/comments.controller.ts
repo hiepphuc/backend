@@ -22,7 +22,12 @@ export class CommentsController {
   create(
     @Request() req: any,
     @Body()
-    createCommentDto: { content: string; postId: string; isAnonymous: boolean },
+    createCommentDto: {
+      content: string;
+      postId: string;
+      isAnonymous: boolean;
+      parentId?: string | null;
+    },
   ) {
     return this.commentsService.create(createCommentDto, req.user.userId);
   }

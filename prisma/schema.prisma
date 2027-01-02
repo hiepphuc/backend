@@ -76,7 +76,12 @@ model Post {
   courseId String?
   course   Course? @relation(fields: [courseId], references: [id])
 
-  comments  Comment[]
+  isResolved        Boolean   @default(false)
+  acceptedCommentId String?   @unique // Thêm @db.Uuid nếu cột id đang dùng @db.Uuid
+
+  comments        Comment[] @relation("PostComments")
+  acceptedComment Comment?  @relation("AcceptedAnswer", fields: [acceptedCommentId], references: [id], onDelete: SetNull)
+
   documents Document[]
   reactions Reaction[]
   tags      Tag[]
@@ -92,6 +97,7 @@ model Post {
   @@index([courseId, createdAt(sort: Desc), id(sort: Desc)])
   // Bài viết công khai & publicPostCount trên Profile (phủ cả FK authorId)
   @@index([authorId, isAnonymous, createdAt(sort: Desc)])
+  @@index([type, isResolved])
 }
 
 model Comment {
@@ -102,13 +108,20 @@ model Comment {
   authorId String
   author   User   @relation(fields: [authorId], references: [id])
 
-  postId String
-  post   Post   @relation(fields: [postId], references: [id])
+  postId   String
+  parentId String?
+
+  post        Post  @relation("PostComments", fields: [postId], references: [id], onDelete: Cascade)
+  acceptedFor Post? @relation("AcceptedAnswer")
+
+  parent      Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Comment[] @relation("CommentReplies")
 
   createdAt DateTime @default(now())
 
   // Lấy bình luận theo bài viết sắp xếp cũ -> mới & _count.comments
-  @@index([postId, createdAt])
+  @@index([postId, parentId, createdAt])
+  @@index([parentId])
 }
 
 model Document {

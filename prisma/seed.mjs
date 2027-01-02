@@ -411,25 +411,31 @@ const SEED_DOCUMENTS = [
 // Post 14 cố ý để 0 bình luận để test trạng thái trống
 const SEED_COMMENTS = [
   { num: 1, postNum: 1, authorKey: 'linh', isAnonymous: false, content: 'Cái vụ bọc Suspense cho useSearchParams mình cũng dính đúng 1 lần lúc deploy!', hAgo: 0.7 },
-  { num: 2, postNum: 1, authorKey: 'hung', isAnonymous: false, content: 'Mẹo dùng requestIdRef rất đáng áp dụng cho ô search.', hAgo: 0.4 },
+  { num: 2, postNum: 1, parentNum: 1, authorKey: 'hung', isAnonymous: false, content: 'Mẹo dùng requestIdRef rất đáng áp dụng cho ô search.', hAgo: 0.4 },
   { num: 3, postNum: 11, authorKey: 'minh', isAnonymous: false, content: 'Đúng rồi bạn, nếu cần stable sort và đảm bảo O(n log n) ở worst-case thì chọn Merge Sort (nhược điểm tốn O(n) bộ nhớ phụ).', hAgo: 2.2 },
-  { num: 4, postNum: 11, authorKey: 'me', fallbackAuthor: 'thao', isAnonymous: false, content: 'Nhớ ghi thêm phần so sánh bộ nhớ phụ khi trình bày tự luận để khỏi mất điểm nhé.', hAgo: 1.5 },
+  { num: 4, postNum: 11, parentNum: 3, authorKey: 'me', fallbackAuthor: 'thao', isAnonymous: false, content: 'Nhớ ghi thêm phần so sánh bộ nhớ phụ khi trình bày tự luận để khỏi mất điểm nhé.', hAgo: 1.5 },
+  { num: 21, postNum: 11, parentNum: 4, authorKey: 'hung', isAnonymous: false, content: 'Cảm ơn hai bạn nhiều, mình ghi chú lại rồi!', hAgo: 1.0 },
   { num: 5, postNum: 2, authorKey: 'hung', isAnonymous: true, content: 'Cảnh kinh điển của năm nhất, bật -Wall -Wextra là cứu mạng.', hAgo: 4.5 },
   { num: 6, postNum: 3, authorKey: 'minh', isAnonymous: false, content: 'Cảm ơn Linh nhiều, file mẫu khá gọn và dễ chia task.', hAgo: 9.0 },
   { num: 7, postNum: 3, authorKey: 'me', fallbackAuthor: 'mod', isAnonymous: true, content: 'Nhóm mình cũng áp dụng sprint 2 tuần, thấy ổn hơn dồn cuối kỳ nhiều.', hAgo: 7.0 },
   { num: 8, postNum: 12, authorKey: 'hung', isAnonymous: false, content: 'Bình luận và điểm vẫn nên tách bảng chuẩn 3NF để đánh index, lọc và đảm bảo toàn vẹn khóa ngoại bạn ơi.', hAgo: 18.0 },
-  { num: 9, postNum: 12, authorKey: 'minh', isAnonymous: false, content: 'Đồng ý, JSONB chỉ hợp với metadata linh hoạt ít JOIN.', hAgo: 16.5 },
+  { num: 9, postNum: 12, parentNum: 8, authorKey: 'minh', isAnonymous: false, content: 'Đồng ý, JSONB chỉ hợp với metadata linh hoạt ít JOIN.', hAgo: 16.5 },
   { num: 10, postNum: 4, authorKey: 'linh', isAnonymous: false, content: 'Lưu lại liền, sắp thi giữa kỳ rồi.', hAgo: 25.0 },
   { num: 11, postNum: 5, authorKey: 'thao', isAnonymous: false, content: 'Ví dụ dễ hiểu quá!', hAgo: 40.0 },
   { num: 12, postNum: 13, authorKey: 'hung', isAnonymous: false, content: 'Cổng 6543 là Transaction Pooler nên Prisma tắt prepared statement và bọc transaction. Server NestJS chạy liên tục thì dùng Session Pooler 5432 kèm connection_limit là hợp lý.', hAgo: 54.0 },
-  { num: 13, postNum: 13, authorKey: 'mod', isAnonymous: false, content: 'Nhớ giữ connection_limit nhỏ khi dùng gói Free để tránh chạm trần kết nối nhé.', hAgo: 50.0 },
+  { num: 13, postNum: 13, parentNum: 12, authorKey: 'mod', isAnonymous: false, content: 'Nhớ giữ connection_limit nhỏ khi dùng gói Free để tránh chạm trần kết nối nhé.', hAgo: 50.0 },
   { num: 14, postNum: 6, authorKey: 'linh', isAnonymous: false, content: 'Cảm ơn Thảo chia sẻ kinh nghiệm thực tế.', hAgo: 72.0 },
   { num: 15, postNum: 7, authorKey: 'minh', isAnonymous: false, content: 'Bài rất sát thực tế, thêm cả EXPLAIN (ANALYZE, BUFFERS) để xem thêm số trang đọc.', hAgo: 100.0 },
   { num: 16, postNum: 9, authorKey: 'hung', isAnonymous: false, content: 'Quá chất lượng luôn, cảm ơn Minh!', hAgo: 210.0 },
-  { num: 17, postNum: 9, authorKey: 'linh', isAnonymous: false, content: 'Bảng độ phức tạp cuối bài cứu mình qua môn luôn.', hAgo: 200.0 },
+  { num: 17, postNum: 9, parentNum: 16, authorKey: 'linh', isAnonymous: false, content: 'Bảng độ phức tạp cuối bài cứu mình qua môn luôn.', hAgo: 200.0 },
   { num: 18, postNum: 9, authorKey: 'mod', isAnonymous: false, content: 'Đã ghim vào ghi chú nhóm ôn thi!', hAgo: 190.0 },
   { num: 19, postNum: 15, authorKey: 'minh', isAnonymous: false, content: 'Thường thầy cho dùng STL, nhưng bạn cứ hỏi lại giảng viên thực hành cho chắc.', hAgo: 260.0 },
   { num: 20, postNum: 10, authorKey: 'thao', isAnonymous: false, content: 'Họp nhanh cắt gọn scope đúng là cách thực tế nhất.', hAgo: 320.0 },
+];
+
+const SEED_ACCEPTED_ANSWERS = [
+  { postNum: 11, commentNum: 3 },
+  { postNum: 13, commentNum: 12 },
 ];
 
 // Điểm ròng (DOWNVOTE = -1, các loại còn lại = +1):
@@ -544,6 +550,11 @@ async function resetSeedData() {
   }
 
   console.log('Đang dọn dữ liệu mẫu (giữ nguyên tài khoản và bài viết tự tạo)...');
+
+  await prisma.post.updateMany({
+    where: { id: { startsWith: PREFIX.post } },
+    data: { acceptedCommentId: null, isResolved: false },
+  });
 
   const delReactions = await prisma.reaction.deleteMany({
     where: {
@@ -727,23 +738,66 @@ async function seed() {
     skipDuplicates: true,
   });
 
-  const commentRows = [];
-  for (const c of SEED_COMMENTS) {
-    const author = resolveUser(c.authorKey, c.fallbackAuthor);
-    if (!author) continue;
-    commentRows.push({
-      id: makeId('comment', c.num),
-      postId: makeId('post', c.postNum),
-      authorId: author.id,
-      isAnonymous: c.isAnonymous,
-      content: c.content,
-      createdAt: hoursAgo(c.hAgo),
-    });
+  const insertedCommentIds = new Set();
+  let pendingComments = SEED_COMMENTS.map((c) => ({
+    ...c,
+    id: makeId('comment', c.num),
+    parentId: c.parentNum ? makeId('comment', c.parentNum) : null,
+  }));
+  let insertedCommentsCount = 0;
+
+  while (pendingComments.length > 0) {
+    const ready = pendingComments.filter(
+      (c) => !c.parentNum || insertedCommentIds.has(c.parentId),
+    );
+    if (ready.length === 0) break;
+
+    const batchRows = [];
+    const batchIds = [];
+    for (const c of ready) {
+      const author = resolveUser(c.authorKey, c.fallbackAuthor);
+      if (!author) continue;
+      batchRows.push({
+        id: c.id,
+        postId: makeId('post', c.postNum),
+        parentId: c.parentId,
+        authorId: author.id,
+        isAnonymous: c.isAnonymous,
+        content: c.content,
+        createdAt: hoursAgo(c.hAgo),
+      });
+      batchIds.push(c.id);
+    }
+
+    if (batchRows.length > 0) {
+      const res = await prisma.comment.createMany({
+        data: batchRows,
+        skipDuplicates: true,
+      });
+      insertedCommentsCount += res.count;
+    }
+
+    for (const id of batchIds) {
+      insertedCommentIds.add(id);
+    }
+    const readyIdSet = new Set(ready.map((c) => c.id));
+    pendingComments = pendingComments.filter((c) => !readyIdSet.has(c.id));
   }
-  const commentRes = await prisma.comment.createMany({
-    data: commentRows,
-    skipDuplicates: true,
-  });
+
+  for (const item of SEED_ACCEPTED_ANSWERS) {
+    const postId = makeId('post', item.postNum);
+    const commentId = makeId('comment', item.commentNum);
+    const commentExists = await prisma.comment.findUnique({
+      where: { id: commentId },
+      select: { id: true, postId: true },
+    });
+    if (commentExists && commentExists.postId === postId) {
+      await prisma.post.update({
+        where: { id: postId },
+        data: { acceptedCommentId: commentId, isResolved: true },
+      });
+    }
+  }
 
   const reactionRows = [];
   const seenReaction = new Set();
@@ -810,7 +864,7 @@ async function seed() {
     `- Courses: ${SEED_COURSES.length} | Tags: ${SEED_TAGS.length} | Seed users: ${SEED_USERS.length} | Posts: ${SEED_POSTS.length}`,
   );
   console.log(
-    `- Mới thêm: ${docRes.count} docs, ${commentRes.count} comments, ${reactionRes.count} reactions, ${enrollmentRes.count} enrollments, ${achievementRes.count} achievements`,
+    `- Mới thêm: ${docRes.count} docs, ${insertedCommentsCount} comments, ${reactionRes.count} reactions, ${enrollmentRes.count} enrollments, ${achievementRes.count} achievements`,
   );
 }
 

@@ -50,24 +50,57 @@ export class CommentsService {
   }
 
   async create(
-    data: { content: string; postId: string; isAnonymous: boolean },
+    data: {
+      content: string;
+      postId: string;
+      isAnonymous: boolean;
+      parentId?: string | null;
+    },
     authorId: string,
   ) {
     const content = this.normalizeContent(data.content);
+    const postId = typeof data.postId === 'string' ? data.postId.trim() : '';
+    if (!postId) {
+      throw new BadRequestException('Thiếu mã bài viết');
+    }
 
     const post = await this.prisma.post.findUnique({
-      where: { id: data.postId },
+      where: { id: postId },
       select: { id: true },
     });
     if (!post) {
       throw new NotFoundException('Bài viết không tồn tại');
     }
 
+    let parentId: string | null = null;
+    if (data.parentId !== undefined && data.parentId !== null) {
+      if (typeof data.parentId !== 'string') {
+        throw new BadRequestException('Bình luận cha không hợp lệ');
+      }
+      const trimmedParentId = data.parentId.trim();
+      if (trimmedParentId) {
+        const parent = await this.prisma.comment.findUnique({
+          where: { id: trimmedParentId },
+          select: { id: true, postId: true },
+        });
+        if (!parent) {
+          throw new NotFoundException('Bình luận cha không tồn tại');
+        }
+        if (parent.postId !== postId) {
+          throw new BadRequestException(
+            'Bình luận cha không thuộc bài viết này',
+          );
+        }
+        parentId = parent.id;
+      }
+    }
+
     const created = await this.prisma.comment.create({
       data: {
         content,
         isAnonymous: Boolean(data.isAnonymous),
-        postId: data.postId,
+        postId,
+        parentId,
         authorId,
       },
       include: commentInclude,
@@ -80,7 +113,7 @@ export class CommentsService {
     const comments = await this.prisma.comment.findMany({
       where: { postId },
       include: commentInclude,
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
     return comments.map((comment) => this.formatComment(comment, viewerUserId));
@@ -119,20 +152,67 @@ export class CommentsService {
   }
 
   async remove(id: string, userId: string) {
-    const existing = await this.prisma.comment.findUnique({
-      where: { id },
-      select: { id: true, authorId: true, postId: true },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.comment.findUnique({
+        where: { id },
+        select: { id: true, authorId: true, postId: true },
+      });
+
+      if (!existing) {
+        throw new NotFoundException('Bình luận không tồn tại');
+      }
+      if (existing.authorId !== userId) {
+        throw new ForbiddenException('Bạn không có quyền xóa bình luận này');
+      }
+
+      // Thu thập toàn bộ nhánh con để đếm chính xác và kiểm tra đáp án được chấp nhận
+      const allIds = new Set<string>([id]);
+      let frontier = [id];
+      while (frontier.length > 0) {
+        const children = await tx.comment.findMany({
+          where: {
+            postId: existing.postId,
+            parentId: { in: frontier },
+          },
+          select: { id: true },
+        });
+
+        frontier = [];
+        for (const child of children) {
+          if (!allIds.has(child.id)) {
+            allIds.add(child.id);
+            frontier.push(child.id);
+          }
+        }
+      }
+
+      const post = await tx.post.findUnique({
+        where: { id: existing.postId },
+        select: { isResolved: true, acceptedCommentId: true },
+      });
+
+      let isResolved = post?.isResolved ?? false;
+      let acceptedCommentId = post?.acceptedCommentId ?? null;
+
+      if (acceptedCommentId && allIds.has(acceptedCommentId)) {
+        await tx.post.update({
+          where: { id: existing.postId },
+          data: { acceptedCommentId: null, isResolved: false },
+        });
+        isResolved = false;
+        acceptedCommentId = null;
+      }
+
+      await tx.comment.delete({ where: { id } });
+
+      return {
+        deleted: true,
+        id,
+        postId: existing.postId,
+        deletedCount: allIds.size,
+        isResolved,
+        acceptedCommentId,
+      };
     });
-
-    if (!existing) {
-      throw new NotFoundException('Bình luận không tồn tại');
-    }
-    if (existing.authorId !== userId) {
-      throw new ForbiddenException('Bạn không có quyền xóa bình luận này');
-    }
-
-    await this.prisma.comment.delete({ where: { id } });
-
-    return { deleted: true, id, postId: existing.postId };
   }
 }

@@ -12,6 +12,7 @@ const MAX_SEARCH_LENGTH = 100;
 
 const VALID_FILTERS = new Set(['ALL', 'DISCUSSION', 'QA']);
 const VALID_SORTS = new Set(['newest', 'top']);
+const VALID_RESOLVED_FILTERS = new Set(['all', 'true', 'false']);
 const VALID_REACTION_TYPES = new Set([
   'UPVOTE',
   'DOWNVOTE',
@@ -192,6 +193,7 @@ export class PostsService {
     courseId?: string,
     q?: string,
     sort?: string,
+    resolved?: string,
   ) {
     const safeFilter = filter?.trim() ? filter.trim().toUpperCase() : 'ALL';
     if (!VALID_FILTERS.has(safeFilter)) {
@@ -203,10 +205,30 @@ export class PostsService {
       throw new BadRequestException('Kiểu sắp xếp không hợp lệ');
     }
 
+    const safeResolved = resolved?.trim()
+      ? resolved.trim().toLowerCase()
+      : 'all';
+    if (!VALID_RESOLVED_FILTERS.has(safeResolved)) {
+      throw new BadRequestException('Bộ lọc trạng thái giải quyết không hợp lệ');
+    }
+    if (safeFilter === 'DISCUSSION' && safeResolved !== 'all') {
+      throw new BadRequestException(
+        'Bộ lọc trạng thái giải quyết chỉ áp dụng cho bài Hỏi & Đáp',
+      );
+    }
+
     const whereClause: any = {};
 
     if (safeFilter !== 'ALL') {
       whereClause.type = safeFilter;
+    }
+
+    if (safeResolved === 'true') {
+      whereClause.type = 'QA';
+      whereClause.isResolved = true;
+    } else if (safeResolved === 'false') {
+      whereClause.type = 'QA';
+      whereClause.isResolved = false;
     }
 
     if (tag) {
@@ -394,6 +416,11 @@ export class PostsService {
       nextType = data.type;
     }
 
+    const shouldResetResolution =
+      existing.type === 'QA' &&
+      nextType === 'DISCUSSION' &&
+      (existing.isResolved || existing.acceptedCommentId !== null);
+
     let nextIsAnonymous = existing.isAnonymous;
     if (data.isAnonymous !== undefined) {
       if (typeof data.isAnonymous !== 'boolean') {
@@ -473,6 +500,9 @@ export class PostsService {
           type: nextType,
           isAnonymous: nextIsAnonymous,
           courseId: nextCourseId,
+          ...(shouldResetResolution
+            ? { isResolved: false, acceptedCommentId: null }
+            : {}),
           ...(tagsChanged && cleanTags !== undefined
             ? { tags: { set: cleanTags.map((name) => ({ name })) } }
             : {}),
@@ -516,6 +546,10 @@ export class PostsService {
     }
 
     await this.prisma.$transaction([
+      this.prisma.post.update({
+        where: { id },
+        data: { acceptedCommentId: null, isResolved: false },
+      }),
       this.prisma.comment.deleteMany({ where: { postId: id } }),
       this.prisma.reaction.deleteMany({ where: { postId: id } }),
       this.prisma.document.deleteMany({ where: { postId: id } }),
@@ -523,6 +557,66 @@ export class PostsService {
     ]);
 
     return { deleted: true, id };
+  }
+
+  async acceptAnswer(postId: string, userId: string, commentId: unknown) {
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: {
+        id: true,
+        authorId: true,
+        type: true,
+        isResolved: true,
+        acceptedCommentId: true,
+      },
+    });
+
+    if (!post) {
+      throw new NotFoundException('Bài viết không tồn tại');
+    }
+    if (post.authorId !== userId) {
+      throw new ForbiddenException(
+        'Chỉ tác giả bài viết mới có thể đánh dấu câu trả lời được chấp nhận',
+      );
+    }
+    if (post.type !== 'QA') {
+      throw new BadRequestException(
+        'Chỉ bài viết Hỏi & Đáp mới có thể đánh dấu câu trả lời được chấp nhận',
+      );
+    }
+
+    if (commentId === null || commentId === undefined || commentId === '') {
+      return this.prisma.post.update({
+        where: { id: postId },
+        data: { acceptedCommentId: null, isResolved: false },
+        select: { id: true, isResolved: true, acceptedCommentId: true },
+      });
+    }
+
+    if (typeof commentId !== 'string') {
+      throw new BadRequestException('Mã bình luận không hợp lệ');
+    }
+
+    const cleanCommentId = commentId.trim();
+    const comment = await this.prisma.comment.findUnique({
+      where: { id: cleanCommentId },
+      select: { id: true, postId: true },
+    });
+
+    if (!comment) {
+      throw new NotFoundException('Bình luận không tồn tại');
+    }
+    if (comment.postId !== postId) {
+      throw new BadRequestException(
+        'Bình luận này không thuộc bài viết hiện tại',
+      );
+    }
+
+    return this.prisma.post.update({
+      where: { id: postId },
+      data: { acceptedCommentId: cleanCommentId, isResolved: true },
+      select: { id: true, isResolved: true, acceptedCommentId: true },
+    });
   }
 
   async reactToPost(userId: string, postId: string, type: string) {

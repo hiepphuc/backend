@@ -162,6 +162,7 @@ export class UsersService {
           select: {
             id: true,
             type: true,
+            isResolved: true,
             title: true,
             content: true,
             createdAt: true,
